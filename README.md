@@ -26,18 +26,15 @@ npm run build
 
 빌드가 완료되면 `dist/` 폴더에 정적 호스팅에 바로 올릴 수 있는 결과물이 생성됩니다.
 
-## 정적 호스팅 배포 방법
+## 정적 호스팅 배포 주소 및 업데이트
 
-`vite.config.ts`에 상대 경로(`base: './'`)가 설정되어 있어 아래 호스팅 서비스에 별도 설정 변경 없이 바로 배포할 수 있습니다.
+현재 GitHub Pages에 배포되어 있습니다.
 
-1. **Netlify Drop (가장 빠름)**
-   - https://app.netlify.com/drop 접속 후 빌드된 `dist` 폴더를 그대로 끌어다 놓으면 즉시 HTTPS 주소가 생성됩니다.
-2. **Vercel**
-   - GitHub 저장소 연결 후 Framework Preset을 `Vite`, Output Directory를 `dist`로 두면 자동 배포됩니다.
-3. **GitHub Pages**
-   - `dist` 폴더 내용물을 `gh-pages` 브랜치 또는 Pages 배포 워크플로우에 올리면 저장소 하위 경로에서도 바로 동작합니다.
+- 라이브 앱 주소 https://kcozy11-prog.github.io/recipe-note/
+- 저장소 https://github.com/kcozy11-prog/recipe-note
 
-## 스마트폰 홈 화면에 추가
+## 스마트폰(갤럭시 안드로이드) 홈 화면에 앱처럼 설치
 
-- **아이폰 (Safari)** 배포된 주소 접속 -> 하단 공유 버튼 -> '홈 화면에 추가'
-- **안드로이드 (Chrome)** 배포된 주소 접속 -> 우측 상단 메뉴 -> '앱 설치' 또는 '홈 화면에 추가'
+1. 스마트폰 Chrome 브라우저로 https://kcozy11-prog.github.io/recipe-note/ 접속
+2. 화면 상단에 나타나는 **홈 화면에 앱으로 설치하기 -> 설치** 버튼 탭 (또는 우측 상단 메뉴 -> **앱 설치** / **홈 화면에 추가**)
+3. 갤럭시 홈 화면과 앱 서랍에 세이지 그린 아이콘이 생성되며 일반 앱처럼 전체 화면 및 오프라인으로 실행됩니다.
