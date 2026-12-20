@@ -1,23 +1,42 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
+  AlertCircle,
   ArrowLeft,
+  Calendar,
   Check,
+  ChevronLeft,
+  ChevronRight,
   Clock,
+  ExternalLink,
   Lightbulb,
+  ListChecks,
   Pencil,
   RotateCcw,
   Scale,
   Star,
   Trash2,
   Users,
+  X,
 } from 'lucide-react';
-import { MULTIPLIERS, Multiplier, Recipe } from '../types/recipe';
+import {
+  DIFFICULTY_LABELS,
+  MULTIPLIERS,
+  Multiplier,
+  Recipe,
+} from '../types/recipe';
+import {
+  DIFFICULTY_BADGE_CLASSES,
+  getEffectiveDifficulty,
+} from '../utils/recipeClassify';
 import { scaleIngredientSegments } from '../utils/scaleIngredient';
+import { loadPhotoDataUrl } from '../utils/mediaStore';
 import {
   clearCheckedIngredients,
+  getSafeHttpUrl,
   loadCheckedIngredients,
   saveCheckedIngredients,
 } from '../utils/storage';
+import { PhotoImage } from './PhotoImage';
 
 interface RecipeDetailProps {
   recipe: Recipe;
@@ -25,6 +44,25 @@ interface RecipeDetailProps {
   onEdit: (recipe: Recipe) => void;
   onDelete: (id: string) => void;
   onToggleFavorite: (id: string) => void;
+  onFilterByIngredient?: (ingredient: string) => void;
+  onFilterByStyle?: (style: string) => void;
+}
+
+function formatSavedDate(raw?: string): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const match = /^(\d{4}-\d{2}-\d{2})/.exec(trimmed);
+  return match ? match[1] : trimmed;
+}
+
+function formatUrlLabel(safeUrl: string): string {
+  try {
+    const parsed = new URL(safeUrl);
+    return parsed.hostname.replace(/^www\./, '');
+  } catch {
+    return safeUrl;
+  }
 }
 
 export function RecipeDetail({
@@ -33,6 +71,8 @@ export function RecipeDetail({
   onEdit,
   onDelete,
   onToggleFavorite,
+  onFilterByIngredient,
+  onFilterByStyle,
 }: RecipeDetailProps) {
   const [multiplier, setMultiplier] = useState<Multiplier>(1);
   const [checkedIndices, setCheckedIndices] = useState<number[]>(() =>
@@ -40,6 +80,57 @@ export function RecipeDetail({
   );
   const [doneSteps, setDoneSteps] = useState<number[]>([]);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+  const [lightboxSrc, setLightboxSrc] = useState<string | null>(null);
+
+  const heroPhotoId = recipe.photoId?.trim() || undefined;
+  const extraPhotoIds = useMemo(() => {
+    const seen = new Set<string>();
+    if (heroPhotoId) seen.add(heroPhotoId);
+    const list: string[] = [];
+    for (const rawId of recipe.photoIds ?? []) {
+      const id = rawId.trim();
+      if (id && !seen.has(id)) {
+        seen.add(id);
+        list.push(id);
+      }
+    }
+    return list;
+  }, [heroPhotoId, recipe.photoIds]);
+
+  const allPhotoIds = useMemo(
+    () => (heroPhotoId ? [heroPhotoId, ...extraPhotoIds] : extraPhotoIds),
+    [heroPhotoId, extraPhotoIds]
+  );
+
+  const safeSourceUrl = useMemo(
+    () => getSafeHttpUrl(recipe.sourceUrl),
+    [recipe.sourceUrl]
+  );
+  const savedDateLabel = useMemo(
+    () => formatSavedDate(recipe.sourceSavedAt),
+    [recipe.sourceSavedAt]
+  );
+  const tags = useMemo(
+    () => (recipe.tags ?? []).filter(Boolean),
+    [recipe.tags]
+  );
+  const mainIngredients = useMemo(
+    () => (recipe.mainIngredients ?? []).filter(Boolean),
+    [recipe.mainIngredients]
+  );
+  const styles = useMemo(
+    () => (recipe.styles ?? []).filter(Boolean),
+    [recipe.styles]
+  );
+  const difficulty = useMemo(() => getEffectiveDifficulty(recipe), [recipe]);
+  const hasExplicitCore =
+    typeof recipe.coreIngredientCount === 'number' &&
+    Number.isFinite(recipe.coreIngredientCount) &&
+    recipe.coreIngredientCount >= 0;
+  const ingredientCountLabel = hasExplicitCore
+    ? `핵심 ${Math.round(recipe.coreIngredientCount!)}가지`
+    : `재료 ${recipe.ingredients.length}가지`;
 
   useEffect(() => {
     const loaded = loadCheckedIngredients(recipe.id).filter(
@@ -49,7 +140,56 @@ export function RecipeDetail({
     setDoneSteps([]);
     setMultiplier(1);
     setConfirmDelete(false);
+    setLightboxIndex(null);
+    setLightboxSrc(null);
   }, [recipe.id, recipe.ingredients.length]);
+
+  useEffect(() => {
+    if (lightboxIndex === null) return;
+    const targetId = allPhotoIds[lightboxIndex];
+    if (!targetId) {
+      setLightboxIndex(null);
+      setLightboxSrc(null);
+      return;
+    }
+    let active = true;
+    loadPhotoDataUrl(targetId).then((resolved) => {
+      if (active) setLightboxSrc(resolved);
+    });
+    return () => {
+      active = false;
+    };
+  }, [lightboxIndex, allPhotoIds]);
+
+  useEffect(() => {
+    if (lightboxIndex === null) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setLightboxIndex(null);
+        setLightboxSrc(null);
+      } else if (e.key === 'ArrowLeft' && allPhotoIds.length > 1) {
+        setLightboxIndex((prev) =>
+          prev === null ? null : (prev - 1 + allPhotoIds.length) % allPhotoIds.length
+        );
+      } else if (e.key === 'ArrowRight' && allPhotoIds.length > 1) {
+        setLightboxIndex((prev) =>
+          prev === null ? null : (prev + 1) % allPhotoIds.length
+        );
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [lightboxIndex, allPhotoIds.length]);
+
+  const openLightbox = (index: number, resolvedSrc?: string) => {
+    setLightboxIndex(index);
+    if (resolvedSrc) setLightboxSrc(resolvedSrc);
+  };
+
+  const closeLightbox = () => {
+    setLightboxIndex(null);
+    setLightboxSrc(null);
+  };
 
   const toggleIngredient = (index: number) => {
     setCheckedIndices((prev) => {
@@ -128,34 +268,164 @@ export function RecipeDetail({
       </div>
 
       {/* Hero Header Card */}
-      <section className="mb-4 rounded-2xl border border-[#E7DFD3] bg-[#FFFDF9] p-5 shadow-[0_2px_12px_rgba(44,42,39,0.03)]">
-        <div className="mb-2.5 flex flex-wrap items-center gap-2">
-          <span className="inline-flex items-center rounded-full bg-[#EBF2EC] px-3 py-1 text-[12.5px] font-semibold text-[#4B6851]">
-            {recipe.category || '기타'}
-          </span>
-          {recipe.isFavorite && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-[#FDF5E6] px-2.5 py-1 text-[12px] font-medium text-[#A8741F]">
-              <Star className="h-3 w-3 fill-[#D69B3A] text-[#D69B3A]" />
-              즐겨찾기
+      <section className="mb-4 overflow-hidden rounded-2xl border border-[#E7DFD3] bg-[#FFFDF9] shadow-[0_2px_12px_rgba(44,42,39,0.03)]">
+        {heroPhotoId && (
+          <div className="border-b border-[#EFE9DF] bg-[#F3EDE3]">
+            <PhotoImage
+              photoId={heroPhotoId}
+              alt={recipe.title}
+              eager
+              className="max-h-80 w-full cursor-zoom-in object-cover"
+              onClick={(src) => openLightbox(0, src)}
+            />
+          </div>
+        )}
+
+        <div className="p-5">
+          <div className="mb-2.5 flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center rounded-full bg-[#EBF2EC] px-3 py-1 text-[12.5px] font-semibold text-[#4B6851]">
+              {recipe.category || '기타'}
             </span>
-          )}
-        </div>
+            <span
+              className={`inline-flex items-center rounded-full px-2.5 py-1 text-[12px] font-semibold ${DIFFICULTY_BADGE_CLASSES[difficulty]}`}
+            >
+              {DIFFICULTY_LABELS[difficulty]}
+            </span>
+            {recipe.reviewNeeded && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-[#F1D5B8] bg-[#FDF0E3] px-2.5 py-1 text-[12px] font-semibold text-[#B3621E]">
+                <AlertCircle className="h-3.5 w-3.5" />
+                확인 필요
+              </span>
+            )}
+            {recipe.isFavorite && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-[#FDF5E6] px-2.5 py-1 text-[12px] font-medium text-[#A8741F]">
+                <Star className="h-3 w-3 fill-[#D69B3A] text-[#D69B3A]" />
+                즐겨찾기
+              </span>
+            )}
+          </div>
 
-        <h2 className="mb-3.5 text-[22px] leading-snug font-bold tracking-tight text-[#2C2A27] sm:text-[24px]">
-          {recipe.title}
-        </h2>
+          <h2 className="mb-3.5 text-[22px] leading-snug font-bold tracking-tight text-[#2C2A27] sm:text-[24px]">
+            {recipe.title}
+          </h2>
 
-        <div className="flex flex-wrap items-center gap-2.5 text-[13.5px] text-[#5F5952]">
-          {recipe.servings && (
+          <div className="flex flex-wrap items-center gap-2.5 text-[13.5px] text-[#5F5952]">
+            {recipe.servings && (
+              <div className="inline-flex items-center gap-1.5 rounded-xl bg-[#F7F3EC] px-3 py-1.5">
+                <Users className="h-4 w-4 text-[#5E7E64]" />
+                <span>{recipe.servings}</span>
+              </div>
+            )}
+            {recipe.cookTime && (
+              <div className="inline-flex items-center gap-1.5 rounded-xl bg-[#F7F3EC] px-3 py-1.5">
+                <Clock className="h-4 w-4 text-[#5E7E64]" />
+                <span>{recipe.cookTime}</span>
+              </div>
+            )}
             <div className="inline-flex items-center gap-1.5 rounded-xl bg-[#F7F3EC] px-3 py-1.5">
-              <Users className="h-4 w-4 text-[#5E7E64]" />
-              <span>{recipe.servings}</span>
+              <ListChecks className="h-4 w-4 text-[#5E7E64]" />
+              <span>{ingredientCountLabel}</span>
+            </div>
+            {savedDateLabel && (
+              <div className="inline-flex items-center gap-1.5 rounded-xl bg-[#F7F3EC] px-3 py-1.5">
+                <Calendar className="h-4 w-4 text-[#5E7E64]" />
+                <span>저장일 {savedDateLabel}</span>
+              </div>
+            )}
+            {safeSourceUrl && (
+              <a
+                href={safeSourceUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#D8E3DA] bg-[#F2F7F3] px-3 py-1.5 text-[13px] font-semibold text-[#3D5942] transition-colors hover:bg-[#E6EFE8]"
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+                <span>출처 ({formatUrlLabel(safeSourceUrl)})</span>
+              </a>
+            )}
+          </div>
+
+          {(styles.length > 0 || mainIngredients.length > 0) && (
+            <div className="mt-3 flex flex-wrap gap-1.5">
+              {styles.map((style) =>
+                onFilterByStyle ? (
+                  <button
+                    key={`style-${style}`}
+                    type="button"
+                    onClick={() => onFilterByStyle(style)}
+                    aria-label={`${style} 레시피 모아보기`}
+                    className="inline-flex min-h-[32px] items-center rounded-full border border-[#D4E2D7] bg-[#F2F7F3] px-2.5 py-1 text-[12px] font-semibold text-[#436148] transition-colors hover:border-[#5E7E64] hover:bg-[#E5EFE7] active:scale-[0.98]"
+                  >
+                    {style}
+                  </button>
+                ) : (
+                  <span
+                    key={`style-${style}`}
+                    className="inline-flex min-h-[32px] items-center rounded-full border border-[#D4E2D7] bg-[#F2F7F3] px-2.5 py-1 text-[12px] font-semibold text-[#436148]"
+                  >
+                    {style}
+                  </span>
+                )
+              )}
+              {mainIngredients.map((item) =>
+                onFilterByIngredient ? (
+                  <button
+                    key={`main-${item}`}
+                    type="button"
+                    onClick={() => onFilterByIngredient(item)}
+                    aria-label={`${item} 주재료 레시피 모아보기`}
+                    className="inline-flex min-h-[32px] items-center rounded-full border border-[#E5D9C7] bg-[#FBF6EE] px-2.5 py-1 text-[12px] font-semibold text-[#665643] transition-colors hover:border-[#C7B398] hover:bg-[#F3EADD] active:scale-[0.98]"
+                  >
+                    {item}
+                  </button>
+                ) : (
+                  <span
+                    key={`main-${item}`}
+                    className="inline-flex min-h-[32px] items-center rounded-full border border-[#E5D9C7] bg-[#FBF6EE] px-2.5 py-1 text-[12px] font-semibold text-[#665643]"
+                  >
+                    {item}
+                  </span>
+                )
+              )}
             </div>
           )}
-          {recipe.cookTime && (
-            <div className="inline-flex items-center gap-1.5 rounded-xl bg-[#F7F3EC] px-3 py-1.5">
-              <Clock className="h-4 w-4 text-[#5E7E64]" />
-              <span>{recipe.cookTime}</span>
+
+          {tags.length > 0 && (
+            <div className="mt-3 flex flex-wrap gap-1.5">
+              {tags.map((tag) => (
+                <span
+                  key={tag}
+                  className="rounded-full border border-[#E4DDD2] bg-[#FAF7F2] px-2.5 py-0.5 text-[12px] text-[#655F57]"
+                >
+                  #{tag}
+                </span>
+              ))}
+            </div>
+          )}
+
+          {extraPhotoIds.length > 0 && (
+            <div className="mt-4 border-t border-[#EFE9DF] pt-4">
+              <p className="mb-2 text-[12.5px] font-semibold text-[#6C665E]">
+                추가 사진 {extraPhotoIds.length}장
+              </p>
+              <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+                {extraPhotoIds.map((pid, idx) => {
+                  const lbIndex = (heroPhotoId ? 1 : 0) + idx;
+                  return (
+                    <div
+                      key={pid}
+                      className="aspect-square overflow-hidden rounded-xl border border-[#E7DFD3] bg-[#F3EDE3]"
+                    >
+                      <PhotoImage
+                        photoId={pid}
+                        alt={`${recipe.title} 추가 사진 ${idx + 1}`}
+                        className="h-full w-full cursor-zoom-in object-cover transition-transform duration-200 hover:scale-105"
+                        onClick={(src) => openLightbox(lbIndex, src)}
+                      />
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           )}
         </div>
@@ -364,6 +634,69 @@ export function RecipeDetail({
             {recipe.memo}
           </p>
         </section>
+      )}
+
+      {/* Lightbox Photo Modal */}
+      {lightboxIndex !== null && lightboxSrc && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-xs"
+          onClick={closeLightbox}
+          role="dialog"
+          aria-modal="true"
+          aria-label="사진 확대 보기"
+        >
+          <button
+            type="button"
+            onClick={closeLightbox}
+            aria-label="사진 닫기"
+            className="absolute right-4 top-4 flex h-11 w-11 items-center justify-center rounded-full bg-white/15 text-white hover:bg-white/25"
+          >
+            <X className="h-6 w-6" />
+          </button>
+
+          {allPhotoIds.length > 1 && (
+            <>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setLightboxIndex((prev) =>
+                    prev === null
+                      ? null
+                      : (prev - 1 + allPhotoIds.length) % allPhotoIds.length
+                  );
+                }}
+                aria-label="이전 사진"
+                className="absolute left-3 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-white/15 text-white hover:bg-white/25"
+              >
+                <ChevronLeft className="h-6 w-6" />
+              </button>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setLightboxIndex((prev) =>
+                    prev === null ? null : (prev + 1) % allPhotoIds.length
+                  );
+                }}
+                aria-label="다음 사진"
+                className="absolute right-3 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-white/15 text-white hover:bg-white/25"
+              >
+                <ChevronRight className="h-6 w-6" />
+              </button>
+              <span className="absolute bottom-5 left-1/2 -translate-x-1/2 rounded-full bg-black/50 px-3 py-1 text-[13px] font-medium text-white">
+                {lightboxIndex + 1} / {allPhotoIds.length}
+              </span>
+            </>
+          )}
+
+          <img
+            src={lightboxSrc}
+            alt={recipe.title}
+            className="max-h-[86dvh] max-w-full rounded-2xl object-contain shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          />
+        </div>
       )}
 
       {/* Delete Confirmation Modal */}

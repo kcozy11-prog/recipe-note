@@ -1,6 +1,7 @@
 import type { BackupPayload, Recipe } from '../types/recipe';
 import type { TeaNote } from '../types/tea';
 import { SEED_RECIPES } from '../data/seedRecipes';
+import { isValidDifficulty } from './recipeClassify';
 import { collectTeaPhotoIds, normalizeImportedTea } from './teaStorage';
 import { exportMediaMap } from './mediaStore';
 
@@ -92,6 +93,38 @@ export function isValidRecipe(candidate: unknown): candidate is Recipe {
   );
 }
 
+export function getSafeHttpUrl(raw?: string): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.href;
+    }
+    return undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export function collectRecipePhotoIds(recipes: Recipe[]): string[] {
+  const set = new Set<string>();
+  for (const recipe of recipes) {
+    if (typeof recipe.photoId === 'string' && recipe.photoId.trim()) {
+      set.add(recipe.photoId.trim());
+    }
+    if (Array.isArray(recipe.photoIds)) {
+      for (const pid of recipe.photoIds) {
+        if (typeof pid === 'string' && pid.trim()) {
+          set.add(pid.trim());
+        }
+      }
+    }
+  }
+  return Array.from(set);
+}
+
 export function normalizeImportedRecipe(candidate: unknown, index: number): Recipe | null {
   if (!candidate || typeof candidate !== 'object') return null;
   const obj = candidate as Record<string, unknown>;
@@ -104,6 +137,78 @@ export function normalizeImportedRecipe(candidate: unknown, index: number): Reci
     : [];
   const steps = Array.isArray(obj.steps)
     ? obj.steps.map((item) => String(item).trim()).filter(Boolean)
+    : [];
+
+  const photoId =
+    typeof obj.photoId === 'string' && obj.photoId.trim().length > 0
+      ? obj.photoId.trim()
+      : undefined;
+
+  const photoIds = Array.isArray(obj.photoIds)
+    ? Array.from(
+        new Set(
+          obj.photoIds
+            .filter((item): item is string => typeof item === 'string')
+            .map((item) => item.trim())
+            .filter(Boolean)
+        )
+      )
+    : [];
+
+  const sourceUrl = getSafeHttpUrl(
+    typeof obj.sourceUrl === 'string' ? obj.sourceUrl : undefined
+  );
+
+  const sourceSavedAt =
+    typeof obj.sourceSavedAt === 'string' && obj.sourceSavedAt.trim().length > 0
+      ? obj.sourceSavedAt.trim()
+      : undefined;
+
+  const tags = Array.isArray(obj.tags)
+    ? Array.from(
+        new Set(
+          obj.tags
+            .filter((item): item is string => typeof item === 'string')
+            .map((item) => item.replace(/^#+/, '').trim())
+            .filter(Boolean)
+        )
+      )
+    : [];
+
+  const reviewNeeded =
+    typeof obj.reviewNeeded === 'boolean' ? obj.reviewNeeded : undefined;
+
+  const difficulty = isValidDifficulty(obj.difficulty)
+    ? obj.difficulty
+    : undefined;
+
+  const coreIngredientCount =
+    typeof obj.coreIngredientCount === 'number' &&
+    Number.isFinite(obj.coreIngredientCount) &&
+    obj.coreIngredientCount >= 0
+      ? Math.round(obj.coreIngredientCount)
+      : undefined;
+
+  const mainIngredients = Array.isArray(obj.mainIngredients)
+    ? Array.from(
+        new Set(
+          obj.mainIngredients
+            .filter((item): item is string => typeof item === 'string')
+            .map((item) => item.trim())
+            .filter(Boolean)
+        )
+      )
+    : [];
+
+  const styles = Array.isArray(obj.styles)
+    ? Array.from(
+        new Set(
+          obj.styles
+            .filter((item): item is string => typeof item === 'string')
+            .map((item) => item.trim())
+            .filter(Boolean)
+        )
+      )
     : [];
 
   return {
@@ -122,6 +227,16 @@ export function normalizeImportedRecipe(candidate: unknown, index: number): Reci
     steps,
     memo: typeof obj.memo === 'string' ? obj.memo.trim() : '',
     isFavorite: Boolean(obj.isFavorite),
+    ...(photoId ? { photoId } : {}),
+    ...(photoIds.length > 0 ? { photoIds } : {}),
+    ...(sourceUrl ? { sourceUrl } : {}),
+    ...(sourceSavedAt ? { sourceSavedAt } : {}),
+    ...(tags.length > 0 ? { tags } : {}),
+    ...(reviewNeeded !== undefined ? { reviewNeeded } : {}),
+    ...(difficulty ? { difficulty } : {}),
+    ...(coreIngredientCount !== undefined ? { coreIngredientCount } : {}),
+    ...(mainIngredients.length > 0 ? { mainIngredients } : {}),
+    ...(styles.length > 0 ? { styles } : {}),
     createdAt: typeof obj.createdAt === 'string' ? obj.createdAt : now,
     updatedAt: typeof obj.updatedAt === 'string' ? obj.updatedAt : now,
   };
@@ -144,7 +259,7 @@ export function parseUnifiedBackupJson(text: string): ParsedBackupResult {
     };
     if (Array.isArray(obj.recipes)) rawRecipes = obj.recipes;
     if (Array.isArray(obj.teas)) rawTeas = obj.teas;
-    if (obj.media && typeof obj.media === 'object') {
+    if (obj.media && typeof obj.media === 'object' && !Array.isArray(obj.media)) {
       media = obj.media as Record<string, string>;
     }
   } else {
@@ -194,12 +309,14 @@ export async function downloadUnifiedBackupJson(
   recipes: Recipe[],
   teas: TeaNote[]
 ): Promise<string> {
-  const photoIds = collectTeaPhotoIds(teas);
+  const photoIds = Array.from(
+    new Set([...collectRecipePhotoIds(recipes), ...collectTeaPhotoIds(teas)])
+  );
   const media = await exportMediaMap(photoIds);
 
   const payload: UnifiedBackupPayload = {
     app: 'recipe-note',
-    version: 2,
+    version: 3,
     exportedAt: new Date().toISOString(),
     recipes,
     teas,
@@ -207,7 +324,7 @@ export async function downloadUnifiedBackupJson(
   };
 
   const filename = getBackupFilename();
-  const blob = new Blob([JSON.stringify(payload, null, 2)], {
+  const blob = new Blob([JSON.stringify(payload)], {
     type: 'application/json;charset=utf-8',
   });
   const url = URL.createObjectURL(blob);
@@ -217,7 +334,7 @@ export async function downloadUnifiedBackupJson(
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   return filename;
 }
 
