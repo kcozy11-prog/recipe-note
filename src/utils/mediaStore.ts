@@ -2,18 +2,56 @@ const DB_NAME = 'kitchen-note-media-db';
 const DB_VERSION = 1;
 const STORE_NAME = 'photos';
 
-function openMediaDb(): Promise<IDBDatabase> {
+let dbPromise: Promise<IDBDatabase> | null = null;
+
+function openDbWithUpgrade(version?: number): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, DB_VERSION);
+    const request =
+      typeof version === 'number'
+        ? indexedDB.open(DB_NAME, version)
+        : indexedDB.open(DB_NAME);
+
     request.onupgradeneeded = () => {
       const db = request.result;
       if (!db.objectStoreNames.contains(STORE_NAME)) {
         db.createObjectStore(STORE_NAME);
       }
     };
-    request.onsuccess = () => resolve(request.result);
+    request.onblocked = () => {
+      reject(new Error('사진 저장소가 다른 탭에서 사용 중입니다.'));
+    };
+    request.onsuccess = () => {
+      const db = request.result;
+      db.onversionchange = () => {
+        db.close();
+        dbPromise = null;
+      };
+      db.onclose = () => {
+        dbPromise = null;
+      };
+      resolve(db);
+    };
     request.onerror = () => reject(request.error);
   });
+}
+
+function getMediaDb(): Promise<IDBDatabase> {
+  if (dbPromise) return dbPromise;
+
+  dbPromise = (async () => {
+    let db = await openDbWithUpgrade(DB_VERSION).catch(() => openDbWithUpgrade());
+    if (!db.objectStoreNames.contains(STORE_NAME)) {
+      const nextVersion = db.version + 1;
+      db.close();
+      db = await openDbWithUpgrade(nextVersion);
+    }
+    return db;
+  })().catch((err) => {
+    dbPromise = null;
+    throw err;
+  });
+
+  return dbPromise;
 }
 
 export function isStaticPhotoPath(photoId?: string): boolean {
@@ -28,18 +66,13 @@ export function isStaticPhotoPath(photoId?: string): boolean {
 }
 
 export async function savePhotoDataUrl(id: string, dataUrl: string): Promise<void> {
-  const db = await openMediaDb();
+  const db = await getMediaDb();
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, 'readwrite');
     tx.objectStore(STORE_NAME).put(dataUrl, id);
-    tx.oncomplete = () => {
-      db.close();
-      resolve();
-    };
-    tx.onerror = () => {
-      db.close();
-      reject(tx.error);
-    };
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error ?? new Error('사진 저장이 중단되었습니다.'));
   });
 }
 
@@ -48,18 +81,14 @@ export async function loadPhotoDataUrl(photoId?: string): Promise<string | null>
   if (isStaticPhotoPath(photoId)) return photoId;
 
   try {
-    const db = await openMediaDb();
+    const db = await getMediaDb();
     return await new Promise((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, 'readonly');
       const req = tx.objectStore(STORE_NAME).get(photoId);
       req.onsuccess = () => {
-        db.close();
         resolve(typeof req.result === 'string' ? req.result : null);
       };
-      req.onerror = () => {
-        db.close();
-        reject(req.error);
-      };
+      req.onerror = () => reject(req.error);
     });
   } catch {
     return null;
@@ -69,18 +98,12 @@ export async function loadPhotoDataUrl(photoId?: string): Promise<string | null>
 export async function deletePhotoDataUrl(photoId?: string): Promise<void> {
   if (!photoId || isStaticPhotoPath(photoId)) return;
   try {
-    const db = await openMediaDb();
+    const db = await getMediaDb();
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, 'readwrite');
       tx.objectStore(STORE_NAME).delete(photoId);
-      tx.oncomplete = () => {
-        db.close();
-        resolve();
-      };
-      tx.onerror = () => {
-        db.close();
-        reject(tx.error);
-      };
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
     });
   } catch {
     // Ignore cleanup errors
@@ -92,31 +115,27 @@ export async function exportMediaMap(photoIds: string[]): Promise<Record<string,
   const uniqueIds = Array.from(new Set(photoIds.filter((id) => id && !isStaticPhotoPath(id))));
   if (uniqueIds.length === 0) return result;
 
-  const db = await openMediaDb();
-  try {
-    const batchSize = 50;
-    for (let i = 0; i < uniqueIds.length; i += batchSize) {
-      const chunk = uniqueIds.slice(i, i + batchSize);
-      await new Promise<void>((resolve, reject) => {
-        const tx = db.transaction(STORE_NAME, 'readonly');
-        const store = tx.objectStore(STORE_NAME);
-        for (const id of chunk) {
-          const req = store.get(id);
-          req.onsuccess = () => {
-            if (typeof req.result === 'string') {
-              result[id] = req.result;
-            }
-          };
-        }
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error);
-        tx.onabort = () => reject(tx.error ?? new Error('사진 내보내기 트랜잭션이 중단되었습니다.'));
-      });
-    }
-    return result;
-  } finally {
-    db.close();
+  const db = await getMediaDb();
+  const batchSize = 50;
+  for (let i = 0; i < uniqueIds.length; i += batchSize) {
+    const chunk = uniqueIds.slice(i, i + batchSize);
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readonly');
+      const store = tx.objectStore(STORE_NAME);
+      for (const id of chunk) {
+        const req = store.get(id);
+        req.onsuccess = () => {
+          if (typeof req.result === 'string') {
+            result[id] = req.result;
+          }
+        };
+      }
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error ?? new Error('사진 내보내기 트랜잭션이 중단되었습니다.'));
+    });
   }
+  return result;
 }
 
 export async function importMediaMap(media?: Record<string, string>): Promise<number> {
@@ -126,26 +145,22 @@ export async function importMediaMap(media?: Record<string, string>): Promise<nu
   );
   if (entries.length === 0) return 0;
 
-  const db = await openMediaDb();
-  try {
-    const batchSize = 25;
-    for (let i = 0; i < entries.length; i += batchSize) {
-      const chunk = entries.slice(i, i + batchSize);
-      await new Promise<void>((resolve, reject) => {
-        const tx = db.transaction(STORE_NAME, 'readwrite');
-        const store = tx.objectStore(STORE_NAME);
-        for (const [id, dataUrl] of chunk) {
-          store.put(dataUrl, id);
-        }
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error);
-        tx.onabort = () => reject(tx.error ?? new Error('사진 저장 트랜잭션이 중단되었습니다.'));
-      });
-    }
-    return entries.length;
-  } finally {
-    db.close();
+  const db = await getMediaDb();
+  const batchSize = 25;
+  for (let i = 0; i < entries.length; i += batchSize) {
+    const chunk = entries.slice(i, i + batchSize);
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      const store = tx.objectStore(STORE_NAME);
+      for (const [id, dataUrl] of chunk) {
+        store.put(dataUrl, id);
+      }
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error ?? new Error('사진 저장 트랜잭션이 중단되었습니다.'));
+    });
   }
+  return entries.length;
 }
 
 export function compressImageFile(

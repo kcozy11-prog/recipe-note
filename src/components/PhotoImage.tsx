@@ -65,7 +65,7 @@ export function PhotoImage({
           observer.disconnect();
         }
       },
-      { rootMargin: '200px' }
+      { rootMargin: '400px' }
     );
     observer.observe(node);
     return () => observer.disconnect();
@@ -126,7 +126,6 @@ export function PhotoImage({
       src={src}
       alt={alt}
       className={className}
-      loading="lazy"
       decoding="async"
       onError={() => setStatus('error')}
       onClick={onClick ? () => onClick(src) : undefined}
