@@ -1,0 +1,50 @@
+@import "tailwindcss";
+
+@theme {
+  --color-cream: #FAF7F2;
+  --color-paper: #FFFDF9;
+  --color-linen: #F3EDE3;
+  --color-border-warm: #E7DFD3;
+  --color-sage: #5E7E64;
+  --color-sage-dark: #4B6851;
+  --color-sage-soft: #EBF2EC;
+  --color-sage-muted: #8FA994;
+  --color-ink: #2C2A27;
+  --color-ink-soft: #6C665E;
+  --color-ink-faint: #9B948A;
+  --color-honey: #D69B3A;
+  --color-honey-soft: #FDF5E6;
+  --color-terracotta: #C25B4B;
+  --color-terracotta-soft: #FCEEEB;
+}
+
+@layer base {
+  html {
+    font-family:
+      "Pretendard Variable",
+      "Pretendard",
+      -apple-system,
+      BlinkMacSystemFont,
+      "Apple SD Gothic Neo",
+      "Noto Sans KR",
+      "Malgun Gothic",
+      sans-serif;
+    -webkit-tap-highlight-color: transparent;
+    background-color: #FAF7F2;
+    color: #2C2A27;
+  }
+
+  body {
+    min-height: 100dvh;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+}
+
+/* Hide horizontal scrollbar on category pills while keeping smooth touch scroll */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}

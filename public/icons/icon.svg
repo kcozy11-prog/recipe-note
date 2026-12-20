@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="112" fill="#5E7E64" />
+  <rect x="44" y="44" width="424" height="424" rx="84" fill="#FAF7F2" fill-opacity="0.12" />
+  <!-- Open Recipe Notebook -->
+  <path
+    d="M118 156C118 138 132 126 150 126H236C247 126 256 135 256 146V374C256 364 247 356 236 356H150C132 356 118 368 118 386V156Z"
+    fill="#FAF7F2"
+  />
+  <path
+    d="M394 156C394 138 380 126 362 126H276C265 126 256 135 256 146V374C256 364 265 356 276 356H362C380 356 394 368 394 386V156Z"
+    fill="#FFFDF9"
+  />
+  <!-- Spine Accent -->
+  <line x1="256" y1="142" x2="256" y2="372" stroke="#D9D0C1" stroke-width="6" stroke-linecap="round" />
+  <!-- Note lines on left page -->
+  <line x1="150" y1="184" x2="226" y2="184" stroke="#5E7E64" stroke-width="12" stroke-linecap="round" />
+  <line x1="150" y1="224" x2="220" y2="224" stroke="#9CB5A0" stroke-width="10" stroke-linecap="round" />
+  <line x1="150" y1="262" x2="212" y2="262" stroke="#9CB5A0" stroke-width="10" stroke-linecap="round" />
+  <line x1="150" y1="300" x2="196" y2="300" stroke="#9CB5A0" stroke-width="10" stroke-linecap="round" />
+  <!-- Herb leaf on right page -->
+  <path
+    d="M356 184C314 190 288 222 292 276C336 276 364 246 356 184Z"
+    fill="#5E7E64"
+  />
+  <path
+    d="M294 274C308 250 326 228 348 202"
+    stroke="#FAF7F2"
+    stroke-width="8"
+    stroke-linecap="round"
+  />
+  <!-- Bookmark Ribbon -->
+  <path d="M326 126H354V170L340 158L326 170V126Z" fill="#D69B3A" />
+</svg>
